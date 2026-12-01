@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21
+
+- Stop a waiting TikZ placeholder from repainting the whole article. The shimmer ran on every placeholder as soon as the article rendered, including the ones thousands of pixels below the viewport, and an animated `background-position` is painted on the main thread: a paper with three TikZ figures held about half a core and made clicks and typing in the panel pause. The shimmer now runs only while a figure is actually compiling, so a placeholder that is still waiting stays a still gradient.
+
 ## 0.1.20
 
 - Give each linked Git worktree its own review. A worktree shares its repository's first commit, so a branch checkout could be reported as already bound to the main folder and refuse to open. The worktree's Git directory name is now part of the project identity, so every checkout opens without a flag and the main folder keeps its own review.

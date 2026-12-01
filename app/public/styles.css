@@ -125,7 +125,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* TikZ figures: reserve space, then fade the rendered SVG in. */
 .tikz-block { margin: 12px 0 20px; padding: 12px 14px 10px; border: 1px solid var(--outline-soft); border-radius: var(--r-md); background: var(--surface-1); }
 .tikz-frame { position: relative; display: flex; align-items: center; justify-content: center; min-height: 96px; padding: 6px; border-radius: 8px; background: var(--card); overflow: hidden; }
-.tikz-frame:not(.ready):not(.failed) { background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3) 46%, var(--surface-2) 62%); background-size: 220% 100%; animation: tikz-shimmer 1.4s ease-in-out infinite; }
+.tikz-frame:not(.ready):not(.failed) { background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3) 46%, var(--surface-2) 62%); background-size: 220% 100%; }
+/* Shimmer only while the figure is being compiled: a background-position animation is painted on the main thread, so a placeholder far below the viewport would repaint the whole article every frame. `data-loading` is set by loadTikz when the frame enters view. */
+.tikz-frame[data-loading]:not(.ready):not(.failed) { animation: tikz-shimmer 1.4s ease-in-out infinite; }
 .tikz-frame img { display: block; width: 100%; height: auto; max-height: 72vh; object-fit: contain; opacity: 0; transform: translateY(3px); transition: opacity .35s ease, transform .35s ease; }
 .tikz-frame.ready img { opacity: 1; transform: none; }
 .tikz-state { padding: 22px 16px; text-align: center; font-size: 12.5px; color: var(--on-surface-var); }

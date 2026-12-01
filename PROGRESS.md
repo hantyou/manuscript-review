@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-01 — TikZ placeholders that repainted the article
+
+- Reported while reviewing `Papers/JVer_DOGM-nuscenes-preview`: every click in the panel and every keystroke in a card text box paused for a moment, although nothing on screen moved.
+- The panel's webview held 45–62% of one core for as long as it was open. The article had three TikZ placeholders at y ≈ 9263, 12145 and 16080 in a 40 618 px document, none within the intersection observer's 600 px margin, yet `tikz-shimmer` was attached to `.tikz-frame:not(.ready):not(.failed)` and started when the article rendered. An animated `background-position` is painted on the main thread and invalidates the article layer, so a placeholder that is still far off screen costs more than a visible one.
+- Measured on the same page in headless Chrome: 52.8% of a core as shipped, 0.3% with the animations paused and 1.1% with animations removed by CSS; script and layout time were zero, the whole cost was paint. The installed panel dropped from 52% to 0.2% once the rule changed.
+- The shimmer now matches `[data-loading]`, the flag `loadTikz` already sets when the observer asks for a figure, so only a frame that is compiling animates. The placeholder keeps its gradient and a compiled figure still fades in.
+- New `app/tests/panel.test.mjs` pins the animated rule to that flag. Version 0.1.21; `npm run check` and the new test pass, and the suite still reports the failures this Windows checkout had before the change (a worktree tag on a submodule-style `.git` file, and intermittently the timing-sensitive `watchSources` stop test).
+
 ## 2026-12-01 — A review per Git worktree
 
 - Reported when opening `Papers/JVer_DOGM-nuscenes-preview` from VS Code: `Project jver-dogm-bd5862f8 is already bound to Papers/JVer_DOGM`, although the two folders are separate checkouts. Identity was `sha1(root commit : main file : instance)`; a linked worktree shares the root commit and both use `root.tex`, so the folders collided by design. The suggested `--rebind` and `--instance` exist only in `app/cli.mjs`, so the panel offered no way out.
