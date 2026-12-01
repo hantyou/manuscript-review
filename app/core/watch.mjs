@@ -50,6 +50,11 @@ export function watchSources(session, { intervalMs = 1500, onError } = {}) {
       const moved = side === null ? [] : [...now].filter((x) => side.get(x.rel) !== x.sha).map((x) => x.rel);
       side = new Map(now.map((x) => [x.rel, x.sha]));
       if (!changed.length && !moved.length) return false;
+      // A compile rewrites the main .aux once per pass; when only that moved and
+      // no \ref target changed, it must not cost a rescan and an article rebuild.
+      if (!changed.length && moved.length && moved.every((rel) => /\.aux$/i.test(rel)) && session.relabelFromAux) {
+        return await session.relabelFromAux(moved);
+      }
       await session.rescan(false, { auto: true, files: [...new Set([...changed, ...moved])] });
       return true;
     } catch (e) { onError?.(e); return false; }

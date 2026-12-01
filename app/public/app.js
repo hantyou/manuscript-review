@@ -60,7 +60,7 @@ function initChrome() {
   $("#btnSyncSources").onclick = syncAllSources;
   $("#btnReloadSources").innerHTML = icon("refresh");
   $("#btnReloadSources").onclick = reloadNow;
-  document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".btn,.icon-btn,.seg button"); if (!b || b.disabled) return; const r = b.getBoundingClientRect(); const s = document.createElement("span"); const d = Math.max(r.width, r.height); s.className = "ripple"; s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`; b.appendChild(s); setTimeout(() => s.remove(), 600); });
+  document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".btn,.icon-btn,.seg button"); if (!b || b.disabled) return; const s = document.createElement("span"); s.className = "ripple"; if (e.target === b) { s.style.setProperty("--rx", e.offsetX + "px"); s.style.setProperty("--ry", e.offsetY + "px"); } b.appendChild(s); setTimeout(() => s.remove(), 600); });
   document.addEventListener("click", (e) => { const a = e.target.closest('a[href^="/api/build/"][target="_blank"]'); if (!a) return; e.preventDefault(); openPdf(a.getAttribute("href")); });
 }
 function applyPanels() { $("#drawer").classList.toggle("closed", !view.drawer); $("#ai").classList.toggle("closed", !view.ai); $("#btnAi").classList.toggle("on", view.ai); }
@@ -122,12 +122,22 @@ async function setChangesAuthor(id) {
 }
 function renderProgress() { const c = P.counts; const done = c.decided + c.applied; $("#progFill").style.width = c.total ? (100 * done) / c.total + "%" : "0"; $("#progText").textContent = `${done} of ${c.total} decided`; }
 async function loadAgents(refresh) { agentsInfo = await api("GET", "/agents" + (refresh ? "?refresh=1" : "")); }
+let articleKey = null;
 async function loadArticle() {
-  A = await api("GET", "/article"); C = A.cards;
+  const next = await api("GET", "/article");
+  // The hash poll runs every 1.5 s and a LaTeX compile rewrites the .aux file
+  // once per pass. Rebuilding every block (26k nodes, KaTeX for 534 formulas)
+  // because a page number moved is what made the panel stutter while typing and
+  // compiling, so rebuild only when the article or what it renders changed.
+  const key = [JSON.stringify(next), JSON.stringify(env.macros), JSON.stringify(env.labels), JSON.stringify(env.bib)].join("\u0000");
+  if (key === articleKey) return false;
+  articleKey = key;
+  A = next; C = A.cards;
   order = []; unitBlock = {};
   A.blocks.forEach((b, i) => { for (const id of unitsOf(b)) { order.push(id); unitBlock[id] = i; } });
   for (const id of A.orphans || []) order.push(id);
   renderDoc(); renderOutline(); renderFilters(); updateSourceSyncButton();
+  return true;
 }
 function updateSourceSyncButton() {
   const b = $("#btnSyncSources"); if (!b) return;
@@ -149,6 +159,7 @@ async function syncAllSources() {
 }
 let reloadSourcesTimer = null, lastSourceNote = 0, waitingNote = false;
 let reloadChain = Promise.resolve();
+let reloadBusy = false, reloadQueued = null, reloadPending = null, reloadPendingSince = 0, reloadPromise = Promise.resolve(true);
 const sourceList = (files) => (files?.length ? files.join(", ") : "the source files");
 /** Notice a save at once, even when the re-read has to wait for an open edit. */
 function noteSourcesChanged(files, waiting = false) {
@@ -168,9 +179,12 @@ function noteSourcesChanged(files, waiting = false) {
 /** Re-read project and article, keeping the active card when it still exists. */
 async function reReadSources(files) {
   const cur = activeId;
-  await loadProject(); await loadArticle();
+  await loadProject();
+  if (!(await loadArticle())) { banner(""); waitingNote = false; return; }
   for (const id of [...openEd]) if (!C[id]) openEd.delete(id);
-  if (cur && C[cur]) await setActive(cur);
+  // The card state is already in C: do not re-fetch the chat and re-render the
+  // thread for every scan, that was a 100–700 ms stall per save.
+  if (cur && C[cur]) { highlightActive(); renderAiHead(); }
   else { activeId = null; renderAiHead(); renderThread(); }
   banner(""); waitingNote = false;
   noteSourcesChanged(files);
@@ -189,12 +203,50 @@ function reloadSources(files, { force = false } = {}) {
     return Promise.resolve(false);
   }
   clearTimeout(reloadSourcesTimer);
+  // Autosave fires per keystroke and a compile writes .aux once per pass. Wait
+  // for a quiet moment first, so a burst costs one rebuild instead of one each,
+  // but never leave the panel more than 2 s behind the file.
+  if (!force) {
+    if (reloadPending === null) { reloadPending = []; reloadPendingSince = Date.now(); }
+    reloadPending = [...new Set([...reloadPending, ...(files || [])])];
+    const wait = Date.now() - reloadPendingSince > 2000 ? 0 : 600;
+    clearTimeout(reloadSourcesTimer);
+    reloadSourcesTimer = setTimeout(() => {
+      const f = reloadPending; reloadPending = null;
+      // An editor may have opened during the quiet period: keep waiting for it
+      // instead of replacing the card the reviewer is typing into.
+      if (openEd.size || !$("#modal").hidden) { reloadSources(f); return; }
+      startReload(f);
+    }, wait);
+    return Promise.resolve(false);
+  }
+  reloadPending = null;
+  return startReload(files);
+}
+function startReload(files) {
+  // Fold everything that arrives during a re-read into one trailing re-read.
+  if (reloadBusy) {
+    reloadQueued = [...new Set([...(reloadQueued || []), ...(files || [])])];
+    return reloadPromise;
+  }
+  reloadBusy = true;
   // Serialise re-reads: two events must not interleave two loadProject/loadArticle pairs.
-  const run = reloadChain
-    .then(() => reReadSources(files))
-    .then(() => true, (e) => { toast(e.message); return false; });
-  reloadChain = run.then(() => {});
-  return run;
+  reloadPromise = reloadChain.then(async () => {
+    let next = files;
+    try {
+      for (;;) {
+        await reReadSources(next);
+        if (reloadQueued === null) return true;
+        next = reloadQueued; reloadQueued = null;
+      }
+    } catch (e) {
+      toast(e.message); return false;
+    } finally {
+      reloadBusy = false; reloadQueued = null;
+    }
+  });
+  reloadChain = reloadPromise.then(() => {});
+  return reloadPromise;
 }
 /** Save every open card editor now, so a forced re-read keeps the typed text. */
 async function flushCardEdits() {
@@ -331,7 +383,7 @@ function renderDoc() {
     while (k < stop) one();
     if (k < queue.length) setTimeout(pump, 0); else finish();
   };
-  const finish = () => { highlightActive(); if (anchor != null && blockEls[anchor]) scrollToEl(blockEls[anchor], "start", "instant"); updateSpy(); };
+  const finish = () => { highlightActive(); if (anchor != null && blockEls[anchor]) scrollToEl(blockEls[anchor], "start", "instant"); scheduleSpy(); };
   pumpAll = () => { if (token !== renderToken) return; while (k < queue.length) one(); if (k >= queue.length) finish(); };
   pump();
 }
@@ -445,7 +497,25 @@ function fillCard(el) {
     const name = isO ? (eq ? "Baseline equation" : "Original wording") : (eq ? "Current equation" : "Proposed wording");
     return `<div class="col ${isO ? "orig" : "prop"}${chosen ? " chosen" : ""}"><div class="lbl">${name}${x.edited ? '<span class="pill warn">edited</span>' : ""}${chosen ? `<span class="pill pri">${icon("check")}chosen</span>` : ""}</div>${body}</div>`;
   };
-  $(".c-cmp", el).innerHTML = col("original") + col("proposed");
+  // Picking a wording or collapsing a card changes the status, not the text.
+  // Reuse the rendered columns while the wording and view flags are unchanged,
+  // so a click no longer runs KaTeX over both paragraphs again.
+  const cmp = $(".c-cmp", el);
+  const cmpKey = [eq ? "eq" : "diff", view.src, view.hide, c.original.text, c.proposed.text, c.original.edited, c.proposed.edited].join("\u0000");
+  if (cmp.dataset.key !== cmpKey) {
+    cmp.dataset.key = cmpKey;
+    cmp.innerHTML = col("original") + col("proposed");
+  } else {
+    for (const [k, sel] of [["original", ".col.orig"], ["proposed", ".col.prop"]]) {
+      const node = $(sel, cmp); if (!node) continue;
+      const chosen = c.decision?.choice === k && ["decided", "stale"].includes(c.status);
+      node.classList.toggle("chosen", chosen);
+      const lbl = $(".lbl", node);
+      const pill = lbl?.querySelector(".pill.pri");
+      if (chosen && !pill) { const s = document.createElement("span"); s.className = "pill pri"; s.innerHTML = icon("check") + "chosen"; lbl.appendChild(s); }
+      else if (!chosen && pill) pill.remove();
+    }
+  }
   const cu = $(".c-custom", el); const showCustom = c.decision?.choice === "custom" || c.custom.touched;
   cu.hidden = !showCustom; if (showCustom) cu.innerHTML = `<div class="lbl small"><b>Custom final wording</b>${c.decision?.choice === "custom" ? " · chosen" : ""}</div><div class="read">${view.src ? esc(c.custom.text) : R(c.custom.text)}</div>`;
   const ch = c.decision?.choice, ok = !["applied", "detached"].includes(c.status), dec = c.status === "decided";
@@ -498,14 +568,31 @@ function renderOutline() {
     for (const id of unitsOf(b)) { const k = (per[h] ||= { p: 0, n: 0 }); k.n++; if (["pending", "stale"].includes(C[id]?.status)) k.p++; }
   });
   $("#outline").innerHTML = A.headings.map((x) => { const k = per[x.idx] || { p: 0, n: 0 }; return `<div class="o-item l${Math.min(x.level || 1, 3)}" data-h="${x.idx}"><span class="t">${esc(x.title)}</span>${k.n ? `<span class="badge-n ${k.p ? "" : "done"}">${k.p ? k.p : "✓"}</span>` : ""}</div>`; }).join("");
-  updateSpy();
+  scheduleSpy();
 }
 function updateSpy() {
   let cur = null;
   for (const e of $$(".h")) { if (e.getBoundingClientRect().top <= 140) cur = e.dataset.h; else break; }
   $$(".o-item").forEach((o) => o.classList.toggle("cur", o.dataset.h === cur));
 }
-let spyTick = false; $("#article").addEventListener("scroll", () => { if (spyTick) return; spyTick = true; setTimeout(() => { spyTick = false; updateSpy(); }, 80); });
+// Reading rects forces a full layout of the 26k-node article (up to 400 ms), so
+// do it when the main thread is idle rather than inside the click that rebuilt
+// the article.
+let spyIdle = 0;
+function scheduleSpy() {
+  if (spyIdle) return;
+  const run = () => { spyIdle = 0; updateSpy(); };
+  spyIdle = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 500 }) : setTimeout(run, 50);
+}
+let spyTick = false; $("#article").addEventListener("scroll", () => { if (spyTick) return; spyTick = true; setTimeout(() => { spyTick = false; scheduleSpy(); }, 80); });
+// A resize drag re-breaks every line of the article once per step. Lay out only
+// the visible blocks for the duration of the drag, then settle once.
+let resizeTick = 0;
+window.addEventListener("resize", () => {
+  document.documentElement.classList.add("resizing");
+  clearTimeout(resizeTick);
+  resizeTick = setTimeout(() => { document.documentElement.classList.remove("resizing"); scheduleSpy(); }, 160);
+}, { passive: true });
 function findUnitEl(id) { return $(`#u-${cssId(id)}`) || $(`[data-unit="${cssId(id)}"]`); }
 function goto(id, behavior = "smooth") {
   pumpAll?.();
@@ -643,7 +730,7 @@ function highlightActive() { $$(".ucard.active").forEach((e) => e.classList.remo
 async function setActive(id) {
   if (!C[id]) return;
   saveAiDraft(); activeId = id; store.set("cur:" + P.id, id); highlightActive(); renderAiHead(); restoreAiDraft();
-  thread = []; renderThread();
+  thread = [];
   const messages = await api("GET", `/units/${id}/chat`).catch(() => []);
   if (activeId === id) { thread = messages; renderThread(); }
 }
@@ -733,6 +820,11 @@ function clearSentDraft(id, draft) {
   if (activeId === id && input?.value === draft) input.value = "";
 }
 function syncAiComposer() {
+  if (aiComposerFrame) return;
+  aiComposerFrame = requestAnimationFrame(() => { aiComposerFrame = 0; syncAiComposerNow(); });
+}
+let aiComposerFrame = 0;
+function syncAiComposerNow() {
   const text = $("#aiText"); if (!text) return;
   const selected = !!C[activeId], hasText = !!text.value.trim(), pending = aiSubmitting.has(activeId);
   const agent = agentsInfo?.agents.find((a) => a.id === curAgent());
@@ -876,7 +968,7 @@ function renderThread() {
   $$("[data-cancel]", body).forEach((b) => (b.onclick = () => api("POST", `/units/${activeId}/chat/${b.dataset.cancel}/cancel`)));
   $$("[data-retry]", body).forEach((b) => (b.onclick = async () => { await api("POST", `/units/${activeId}/chat/${b.dataset.retry}/retry`); thread = await api("GET", `/units/${activeId}/chat`); renderThread(); }));
   $$("[data-papply]", body).forEach((b) => (b.onclick = () => applyProposal(b)));
-  $$("textarea[data-ptext]", body).forEach((t) => (t.oninput = () => { t.closest(".prop-card").querySelector(".read").innerHTML = diffHtml(wordDiff(C[activeId].proposed.text, t.value), "ins", env, view.hide); }));
+  $$("textarea[data-ptext]", body).forEach((t, i) => (t.oninput = () => debounce("pt" + i, () => { t.closest(".prop-card").querySelector(".read").innerHTML = diffHtml(wordDiff(C[activeId].proposed.text, t.value), "ins", env, view.hide); }, 180)));
 }
 function proposalHtml(m, p, i) {
   const c = C[activeId];

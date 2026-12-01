@@ -277,8 +277,7 @@ export class Session extends EventEmitter {
         }
       }
     }
-    const aux = await readText(path.join(this.proj.dir, this.proj.mainRel.replace(/\.tex$/i, ".aux")), "");
-    // \newlabel{name}{{value}{page}{title}...}; the value may contain braces,
+    const aux = await readText(path.join(this.proj.dir, this.proj.mainRel.replace(/\.tex$/i, ".aux")), "");    // \newlabel{name}{{value}{page}{title}...}; the value may contain braces,
     // e.g. IEEEtran writes \mbox  {III-B}, so match braces by depth.
     for (const l of aux.matchAll(/\\newlabel\{([^}]+)\}\{/g)) {
       const open = l.index + l[0].length - 1;
@@ -289,7 +288,20 @@ export class Session extends EventEmitter {
       const valueEnd = skipGroup(inner, 0);
       if (valueEnd > 0) labels[l[1]] = inner.slice(1, valueEnd - 1);
     }
+    this._labels = labels;
     return { bib, labels };
+  }
+  /**
+   * A LaTeX compile rewrites the main .aux once per pass, and every pass wakes
+   * the watcher. Unless a \ref target actually moved, that is pagination noise:
+   * re-read the labels, and only wake the clients when one of them changed.
+   */
+  async relabelFromAux(files) {
+    const before = JSON.stringify(this._labels || {});
+    const { labels } = await this.bibAndLabels();
+    if (JSON.stringify(labels) === before) return false;
+    this._broadcast({ type: "scan", auto: true, files });
+    return true;
   }
 
   // ---------- mutations ----------

@@ -52,8 +52,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .icon-btn { position: relative; overflow: hidden; width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: var(--on-surface-var); display: inline-grid; place-items: center; cursor: pointer; flex: none; }
 .icon-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--on-surface) 8%, transparent); color: var(--on-surface); }
 .icon-btn:disabled { opacity: .38; cursor: default; } .icon-btn.sm { width: 32px; height: 32px; } .icon-btn.on { background: var(--secondary-container); color: var(--on-secondary-container); }
-.ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .18; transform: scale(0); animation: rip .55s ease-out forwards; pointer-events: none; }
-@keyframes rip { to { transform: scale(3.2); opacity: 0; } }
+.ripple { position: absolute; left: var(--rx, 50%); top: var(--ry, 50%); width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; background: currentColor; opacity: .18; transform: scale(0); animation: rip .55s ease-out forwards; pointer-events: none; }
+@keyframes rip { to { transform: scale(2.2); opacity: 0; } }
 
 /* App bar */
 .appbar { min-height: 64px; flex: none; display: flex; flex-wrap: wrap; align-items: center; align-content: center; column-gap: 8px; row-gap: 4px; padding: 6px 12px; background: var(--surface-1); border-bottom: 1px solid var(--outline-soft); z-index: 5; }
@@ -97,6 +97,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge-n.done { background: var(--ok-container); color: var(--on-ok); }
 #article { flex: 1; overflow-y: auto; scroll-behavior: smooth; outline: none; background: var(--surface); }
 #doc { max-width: 1200px; margin: 0 auto; padding: 24px 28px 160px; }
+/* While the window is being dragged, lay out only what is on screen: a width
+   change re-breaks every line of a 40k px document, and the off-screen blocks
+   are what made a resize cost ~50 ms per step. The class is removed as soon as
+   the drag stops, so scrolling stays positionally exact. */
+html.resizing #doc > .para, html.resizing #doc > .h-wrap, html.resizing #doc > .aux, html.resizing #doc > .tikz-block { content-visibility: auto; contain-intrinsic-size: auto 200px; }
 
 /* Article */
 .h { font-family: var(--serif); font-weight: 600; margin: 36px 0 10px; scroll-margin-top: 16px; display: flex; align-items: baseline; gap: 10px; }
@@ -149,7 +154,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nohl .u-inline .u-gone { background: none; }
 
 /* Comparison card */
-.ucard { margin: 10px 0 18px; background: var(--card); border: 1px solid var(--outline-soft); border-left: 5px solid var(--warn); border-radius: var(--r-lg); box-shadow: var(--shadow1); transition: box-shadow .2s, border-color .2s; scroll-margin-top: 80px; }
+.ucard { margin: 10px 0 18px; background: var(--card); border: 1px solid var(--outline-soft); border-left: 5px solid var(--warn); border-radius: var(--r-lg); box-shadow: var(--shadow1); transition: border-color .2s; scroll-margin-top: 80px; }
 .ucard:hover { box-shadow: var(--shadow2); } .ucard.active { box-shadow: 0 0 0 2px var(--primary), var(--shadow2); }
 .ucard.st-decided { border-left-color: var(--ok); } .ucard.st-stale { border-left-color: var(--bad); } .ucard.st-applied { border-left-color: var(--primary); opacity: .85; } .ucard.st-detached { border-left-color: var(--outline); opacity: .7; }
 .c-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px 4px 16px; font-size: 12px; color: var(--on-surface-var); }

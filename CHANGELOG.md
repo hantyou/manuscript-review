@@ -2,6 +2,13 @@
 
 ## 0.1.21
 
+- Stop the panel from rebuilding the whole article when nothing changed. The 1.5 s hash poll and a LaTeX compile both wake the panel, and a compile rewrites the `.aux` file once per pass: every wake rebuilt all 26k nodes and re-typeset 534 formulas, so clicks and typing stalled while a file was saved or compiling. A re-read now skips the rebuild when the article, macros, labels and citations are unchanged, and a burst of events is folded into one trailing re-read instead of one rebuild per event.
+- Reuse a card's rendered columns when only its decision changed. Choosing **Use proposed**, **Use original** or a fold used to re-run KaTeX over both wordings; the chosen state is now updated in place.
+- Stop a source re-read from re-fetching and re-rendering the AI thread. A save or a compile re-read called `setActive`, which fetched the chat and rendered the thread twice for a card that had not changed; the re-read now only refreshes the active highlight and the AI header.
+- Wait for a quiet moment before re-reading. Autosave fires per keystroke and a compile writes `.aux` once per pass, so a burst used to cost one full rebuild per event. The panel now waits 600 ms after the last event and rebuilds once, while staying no more than 2 s behind the file.
+- Stop a LaTeX compile from re-reading the paper when only page numbers moved. The watcher treated any `.aux` rewrite as a source change, so every pass of a build triggered a rescan, a 200 KB article fetch and a full rebuild although no `\ref` target had changed. An `.aux`-only change now just re-reads the labels and wakes the panel when one of them actually moved.
+- Stop a window resize from re-laying out the whole article on every step. Dragging the edge re-breaks every line of a 40 000 px document: measured about 50 ms per step, 920 ms for an 18-step drag. While the drag lasts the panel now lays out only the visible blocks and settles once when it stops, which measures ~300 ms for the same drag with most steps under 15 ms.
+- Move the outline highlight off the click path. Reading heading positions forces a full layout of the 26k-node article (up to 400 ms) and it ran inside the same tick as a rebuild; it now runs when the main thread is idle, with a 500 ms timeout.
 - Stop a waiting TikZ placeholder from repainting the whole article. The shimmer ran on every placeholder as soon as the article rendered, including the ones thousands of pixels below the viewport, and an animated `background-position` is painted on the main thread: a paper with three TikZ figures held about half a core and made clicks and typing in the panel pause. The shimmer now runs only while a figure is actually compiling, so a placeholder that is still waiting stays a still gradient.
 
 ## 0.1.20

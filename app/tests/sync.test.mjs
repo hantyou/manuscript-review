@@ -45,8 +45,7 @@ test("watchSources skips a tick while the tool is writing the paper", async () =
   } finally { w.stop(); }
 });
 
-test("watchSources notices bibliography and label files", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mr-sync-bib-"));
+test("watchSources notices bibliography and label files", async () => {  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mr-sync-bib-"));
   const s = fakeSession();
   s.proj = { dir, mainRel: "root.tex" };
   s.scan = { files: new Map([["root.tex", { text: String.raw`\bibliography{refs}` }]]) };
@@ -189,4 +188,22 @@ test("a tracked apply keeps its applied state while the markup remains", () => {
   review.units.u_dup.applied = { checkpointId: "c1", ts: "t", text: "0", mode: "tracked" };
   syncUnits(review, { units: [su(10)] });
   assert.equal(review.units.u_dup.applied?.mode, "tracked");
+});
+
+test("an .aux rewrite alone asks for a label check, not a rescan", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mr-sync-aux-"));
+  const s = fakeSession();
+  s.proj = { dir, mainRel: "root.tex" };
+  s.scan = { files: new Map([["root.tex", { text: "" }]]) };
+  await fs.writeFile(path.join(dir, "root.aux"), "\\newlabel{a}{{I}{1}}\n");
+  let relabels = 0;
+  s.relabelFromAux = async () => { relabels++; return false; };
+  const w = watchSources(s, { intervalMs: 60000 });
+  try {
+    assert.equal(await w.tick(), false, "the first look only records the baseline");
+    await fs.writeFile(path.join(dir, "root.aux"), "\\newlabel{a}{{II}{1}}\n");
+    assert.equal(await w.tick(), false, "no label change means no wake-up");
+    assert.equal(relabels, 1, "the labels were re-read");
+    assert.equal(s.calls.length, 0, "the article was not rescanned");
+  } finally { w.stop(); await fs.rm(dir, { recursive: true, force: true }); }
 });
