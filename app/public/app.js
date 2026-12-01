@@ -36,11 +36,11 @@ function setSave(state) { const el = $("#saveStatus"); el.classList.toggle("err"
 async function afterMutation() {
   setSave("saving");
   setTimeout(async () => {
-    try { const s = await api("GET", "/status"); lastSaved = s.saved.at || lastSaved; setSave(s.saved.error ? "error" : "saved"); P.counts = s.counts; renderProgress(); if (s.changed.length) banner(`These files changed outside the tool: ${s.changed.join(", ")}.`); }
+    try { const s = await api("GET", "/status"); lastSaved = s.saved.at || lastSaved; setSave(s.saved.error ? "error" : "saved"); P.counts = s.counts; renderProgress(); if (s.changed.length) banner(`These files changed outside the tool: ${s.changed.join(", ")}.`, { action: "reloadnow", actionLabel: "Reload now" }); }
     catch { setSave("error"); }
   }, 450);
 }
-function banner(msg, { action = "rescan", actionLabel = "Rescan sources" } = {}) {
+function banner(msg, { action = "reloadnow", actionLabel = "Reload now" } = {}) {
   $("#bannerHost")?.remove(); if (!msg) return;
   const b = document.createElement("div"); b.id = "bannerHost"; b.className = "banner";
   b.innerHTML = `<span>${esc(msg)}</span><span class="spacer"></span>${action ? `<button class="btn tonal sm" data-act="${action}">${esc(actionLabel)}</button>` : ""}<button class="btn text sm" data-act="dismiss">Dismiss</button>`;
@@ -58,6 +58,8 @@ function initChrome() {
   const bar = $(".appbar");
   if (bar && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--appbar", Math.round(bar.getBoundingClientRect().height) + "px")).observe(bar);
   $("#btnSyncSources").onclick = syncAllSources;
+  $("#btnReloadSources").innerHTML = icon("refresh");
+  $("#btnReloadSources").onclick = reloadNow;
   document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".btn,.icon-btn,.seg button"); if (!b || b.disabled) return; const r = b.getBoundingClientRect(); const s = document.createElement("span"); const d = Math.max(r.width, r.height); s.className = "ripple"; s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`; b.appendChild(s); setTimeout(() => s.remove(), 600); });
   document.addEventListener("click", (e) => { const a = e.target.closest('a[href^="/api/build/"][target="_blank"]'); if (!a) return; e.preventDefault(); openPdf(a.getAttribute("href")); });
 }
@@ -145,15 +147,15 @@ async function syncAllSources() {
   } catch (e) { toast(e.message); }
   finally { b.disabled = false; updateSourceSyncButton(); }
 }
-let reloadingSources = false, reloadSourcesTimer = null, lastSourceNote = 0;
-let reloadPending = null, waitingNote = false;
+let reloadSourcesTimer = null, lastSourceNote = 0, waitingNote = false;
+let reloadChain = Promise.resolve();
 const sourceList = (files) => (files?.length ? files.join(", ") : "the source files");
 /** Notice a save at once, even when the re-read has to wait for an open edit. */
 function noteSourcesChanged(files, waiting = false) {
   if (waiting) {
     if (waitingNote) return;
     waitingNote = true;
-    banner("Source files changed outside the tool. The review will re-read them when you close the open edit or dialog.", { action: null });
+    banner("Source files changed outside the tool. The review will re-read them when you close the open edit or dialog.", { action: "reloadnow", actionLabel: "Reload now" });
     toast("Sources changed. Waiting for the open edit or dialog to close.");
     return;
   }
@@ -163,29 +165,62 @@ function noteSourcesChanged(files, waiting = false) {
     toast(`Sources updated (${sourceList(files)}).`);
   }
 }
-/** The paper was saved outside the tool: re-read it without losing the current card. */
-async function reloadSources(files) {
+/** Re-read project and article, keeping the active card when it still exists. */
+async function reReadSources(files) {
+  const cur = activeId;
+  await loadProject(); await loadArticle();
+  for (const id of [...openEd]) if (!C[id]) openEd.delete(id);
+  if (cur && C[cur]) await setActive(cur);
+  else { activeId = null; renderAiHead(); renderThread(); }
+  banner(""); waitingNote = false;
+  noteSourcesChanged(files);
+}
+/**
+ * The paper was saved outside the tool: re-read it without losing the current
+ * card. `force` skips the open-edit wait; the caller must have flushed the
+ * open textareas first.
+ */
+function reloadSources(files, { force = false } = {}) {
   // Never discard a card edit or an open dialog; look again a moment later.
-  if (openEd.size || !$("#modal").hidden) {
+  if (!force && (openEd.size || !$("#modal").hidden)) {
     noteSourcesChanged(files, true);
     clearTimeout(reloadSourcesTimer);
     reloadSourcesTimer = setTimeout(() => reloadSources(files), 2000);
-    return;
+    return Promise.resolve(false);
   }
-  if (reloadingSources) { reloadPending = files; return; }
-  reloadingSources = true;
+  clearTimeout(reloadSourcesTimer);
+  // Serialise re-reads: two events must not interleave two loadProject/loadArticle pairs.
+  const run = reloadChain
+    .then(() => reReadSources(files))
+    .then(() => true, (e) => { toast(e.message); return false; });
+  reloadChain = run.then(() => {});
+  return run;
+}
+/** Save every open card editor now, so a forced re-read keeps the typed text. */
+async function flushCardEdits() {
+  const jobs = [];
+  for (const ta of $$("textarea[data-edit]")) {
+    const id = ta.closest(".ucard")?.dataset.id, k = ta.dataset.edit;
+    if (!id || !k || !C[id] || ta.value === C[id][k].text) continue;
+    clearTimeout(timers["e" + id + k]);
+    jobs.push(saveCandidate(id, k, ta.value, ta));
+  }
+  await Promise.all(jobs);
+}
+/** Re-read the files on demand, even while a card editor is open. */
+async function reloadNow() {
+  if (!$("#modal").hidden) return toast("Close the open dialog, then reload the source files.");
+  const b = $("#btnReloadSources"); if (b?.disabled) return;
+  if (b) b.disabled = true;
   try {
-    const cur = activeId;
-    await loadProject(); await loadArticle();
-    if (cur && C[cur]) await setActive(cur);
-    else { activeId = null; renderAiHead(); renderThread(); }
-    banner(""); waitingNote = false;
-    noteSourcesChanged(files);
+    await flushCardEdits();
+    const r = await api("POST", "/sync");
+    if (!(await reloadSources([], { force: true }))) return;
+    const n = Object.values(C).filter((c) => c.sourceChangedInfo).length;
+    if (n) toast(`Reloaded the latest files. ${n} card${n === 1 ? " has" : "s have"} new source wording.`, "Use file wording", syncAllSources, 12000);
+    else toast(r.rescanned ? "Reloaded the latest source files." : "The review already matches the files.");
   } catch (e) { toast(e.message); }
-  finally {
-    reloadingSources = false;
-    if (reloadPending) { const next = reloadPending; reloadPending = null; reloadSources(next); }
-  }
+  finally { if (b) b.disabled = false; }
 }
 const unitsOf = (b) => (b.t === "para" ? b.items.filter((x) => x.t === "unit").map((x) => x.id) : b.units || []);
 
@@ -491,14 +526,41 @@ function stepPending(dir) {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "changesAuthorTop" || e.target.id === "changesAuthorState") await setChangesAuthor(e.target.value);
 });
+const savingCandidates = new Map();
+async function saveCandidate(id, k, text, ta = null) {
+  const key = id + "|" + k, before = savingCandidates.get(key);
+  const run = (async () => {
+    // Keep saves for the same candidate in order: a flush can overtake the
+    // debounced save that is still in flight and would otherwise send a stale
+    // base version.
+    if (before) await before.catch(() => {});
+    try {
+      if (C[id]?.[k]?.text === text) return true;
+      setSave("saving");
+      setCard(id, await api("PUT", `/units/${id}/candidate/${k}`, { text, baseVersion: C[id][k].versionId }));
+      afterMutation(); return true;
+    } catch (er) {
+      if (er.status === 409) {
+        toast("This wording changed elsewhere. Reloaded the latest.");
+        try {
+          const d = await api("GET", `/units/${id}`);
+          setCard(id, d);
+          if (ta) ta.value = d[k].text;
+        } catch (e2) { toast("Could not reload the latest wording: " + e2.message); }
+      } else toast("Save failed: " + er.message);
+      return false;
+    }
+  })();
+  savingCandidates.set(key, run);
+  const done = () => { if (savingCandidates.get(key) === run) savingCandidates.delete(key); };
+  run.then(done, done);
+  return run;
+}
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.matches?.("textarea[data-edit]")) {
     const id = t.closest(".ucard").dataset.id, k = t.dataset.edit;
-    debounce("e" + id + k, async () => {
-      try { setSave("saving"); setCard(id, await api("PUT", `/units/${id}/candidate/${k}`, { text: t.value, baseVersion: C[id][k].versionId })); afterMutation(); }
-      catch (er) { if (er.status === 409) { toast("This wording changed elsewhere. Reloaded the latest."); setCard(id, await api("GET", `/units/${id}`)); t.value = C[id][k].text; } else toast("Save failed: " + er.message); }
-    }, 600);
+    debounce("e" + id + k, () => saveCandidate(id, k, t.value, t), 600);
   }
   if (t.id === "search") debounce("q", () => { query = t.value.trim(); renderDoc(); }, 250);
 });
@@ -547,7 +609,7 @@ document.addEventListener("click", async (e) => {
     seedcustom: () => run(id, () => api("PUT", `/units/${id}/candidate/custom`, { text: C[id][k].text })),
     edit: () => { openEd.has(id) ? openEd.delete(id) : openEd.add(id); const el = findUnitEl(id); fillCard(el); if (openEd.has(id)) $("textarea[data-edit=proposed]", el)?.focus(); },
     ai: () => { view.ai = true; store.set("ai", true); applyPanels(); refreshUnit(id); $("#aiText")?.focus(); },
-    rescan: async () => { await api("POST", "/rescan"); await loadProject(); await loadArticle(); },
+    reloadnow: () => reloadNow(),
     revieweq: async () => {
       const block = b.closest(".math-block");
       try {

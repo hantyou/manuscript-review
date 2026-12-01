@@ -26,6 +26,22 @@ export async function commitInfo(cwd, commit) {
   return { hash, short, subject, date };
 }
 
+/**
+ * Name of the Git directory when cwd is a linked worktree, otherwise null.
+ * Worktrees of one repository share its root commit, so the name keeps their
+ * reviews apart. Submodules also have a `.git` file but a single git dir, and
+ * are not affected.
+ */
+export async function worktreeTag(cwd) {
+  const out = await tryGit(cwd, ["rev-parse", "--absolute-git-dir", "--git-common-dir"]);
+  if (!out) return null;
+  const [gitDirRaw, commonRaw] = out.trim().split("\n");
+  if (!gitDirRaw || !commonRaw) return null;
+  const gitDir = path.resolve(cwd, gitDirRaw.trim());
+  const common = path.resolve(cwd, commonRaw.trim());
+  return gitDir === common ? null : path.basename(gitDir);
+}
+
 /** A stable identity for a repository that survives moving or recloning it. */
 export async function rootCommit(cwd) {
   const out = await tryGit(cwd, ["rev-list", "--max-parents=0", "HEAD"]);

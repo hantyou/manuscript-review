@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.20
+
+- Give each linked Git worktree its own review. A worktree shares its repository's first commit, so a branch checkout could be reported as already bound to the main folder and refuse to open. The worktree's Git directory name is now part of the project identity, so every checkout opens without a flag and the main folder keeps its own review.
+- Treat symlinked spellings of a paper folder as one folder, so a path such as `Documents/docu/...` and `docu/...` open the same review instead of raising an identity conflict.
+
+## 0.1.19
+
+- Add a **Reload the latest source files** button to the top bar. It forces an immediate hash check and re-read even while a card editor is open, so an external edit can no longer be stuck behind the automatic wait. Open textareas are saved first, so the draft is kept.
+- Put **Reload now** on the waiting notice and on the external-change banner, and offer **Use file wording** when the re-read finds cards whose source changed.
+- Serialise re-reads so a save arriving during a reload cannot interleave two article loads.
+
 ## 0.1.18
 
 - Keep a table, figure, algorithm or other structural environment out of the prose when it follows a lead-in sentence on the same paragraph: it becomes its own read-only block with its caption and source, instead of showing the whole environment as raw text.

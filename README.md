@@ -85,15 +85,18 @@ Keyboard: `j` / `k` or `Alt+↓` / `Alt+↑` next or previous pending change,
 
 Saves you make to the paper in your editor are folded into the open review
 automatically: cards, counts, citations and the conversation follow within about
-two seconds, without pressing **Rescan sources**. In VS Code the check runs as
-soon as the document is saved; other editors and tools are picked up by a 1.5 s
-hash poll. The watcher pauses while the tool itself writes an apply or undo, and
-while a card edit or dialog is open: the notice appears immediately and the
-re-read waits until that closes.
+two seconds. In VS Code the check runs as soon as the document is saved; other
+editors and tools are picked up by a 1.5 s hash poll. The watcher pauses while
+the tool itself writes an apply or undo. While a card edit or dialog is open, the
+notice appears immediately and the automatic re-read waits until that closes;
+the refresh button in the top bar (**Reload the latest source files**) re-reads
+on demand instead, saving any open textareas first. The waiting notice also
+carries a **Reload now** button.
 
 When external edits make several cards report **Source changed**, the top bar
 shows **Update all from source (N)**: one click copies the wording now in the
-file into all N cards, instead of using each card's button.
+file into all N cards, instead of using each card's button. The reload notice
+offers the same action as **Use file wording**.
 
 ### Supported AI agents
 

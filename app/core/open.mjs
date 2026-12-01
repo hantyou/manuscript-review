@@ -3,7 +3,7 @@ import { promises as fs, existsSync } from "node:fs";
 import path from "node:path";
 import { Session } from "./session.mjs";
 import { startServer } from "../server.mjs";
-import { resolveProject, readJson, writeJson, stateRoot, profilesDir } from "./store.mjs";
+import { resolveProject, canonicalDir, readJson, writeJson, stateRoot, profilesDir } from "./store.mjs";
 import { maskComments } from "../shared/tex.mjs";
 
 /** All top-level .tex files that look like document entry points. */
@@ -37,7 +37,7 @@ export function rememberMain(dir, main) {
 
 /** Validate the paper folder and main file, then assign a stable project id. */
 export async function prepareProject({ dir, main, instance = "", rebind = false }) {
-  const projectDir = path.resolve(dir);
+  const projectDir = await canonicalDir(dir);
   if (!existsSync(projectDir)) throw new Error("Folder not found: " + projectDir);
   const mainRel = main ? main.replace(/\\/g, "/") : (await inferMain(projectDir)).main;
   if (!existsSync(path.join(projectDir, mainRel))) throw new Error(`Main file not found: ${path.join(projectDir, mainRel)}`);

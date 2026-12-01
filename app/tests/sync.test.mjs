@@ -147,6 +147,30 @@ test("takeSourceAll refreshes every unit whose source changed", async () => {
   } finally { session.review.flush(); }
 });
 
+test("a forced re-read keeps an edited draft until the file wording is taken", async () => {
+  const paper = path.join(process.env.MR_TOOLS_DIR, "paper-draft");
+  await fs.mkdir(paper, { recursive: true });
+  const root = path.join(paper, "root.tex");
+  const doc = (body) => `\\documentclass{article}\n\\begin{document}\n${body}\n\\end{document}\n`;
+  await fs.writeFile(root, doc(String.raw`A \replaced{new A}{old A} B.`));
+  const proj = await prepareProject({ dir: paper, main: "root.tex" });
+  const session = new Session(proj, {});
+  await session.init();
+  try {
+    const id = Object.keys(session.R.units)[0];
+    session.editCandidate(id, "proposed", "my draft");
+    await fs.writeFile(root, doc(String.raw`A \replaced{file wording}{old A} B.`));
+    await session.rescan();
+    assert.equal(session.detail(id).proposed.text, "my draft", "the draft survives the re-read");
+    assert.match(session.R.units[id].sourceChanged.proposed, /file wording/);
+    session.takeSourceAll();
+    assert.equal(session.detail(id).proposed.text, "file wording");
+    assert.equal(session.detail(id).proposed.canUndo, true, "the draft is still an undo step");
+    session.candAction(id, "proposed", "undo");
+    assert.equal(session.detail(id).proposed.text, "my draft");
+  } finally { session.review.flush(); }
+});
+
 test("a clean-applied unit found again is treated as unapplied", () => {
   const su = (start, id = "u_dup") => ({ id, kind: "replace", file: "root.tex", start, end: start + 16, srcText: String.raw`\replaced{0}{1}`, orig: "1", prop: "0", srcSha: "src" });
   const review = { units: {} };

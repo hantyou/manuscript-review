@@ -3,7 +3,7 @@ import { promises as fs, existsSync, mkdirSync, writeFileSync, renameSync, readF
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { isGitRepo, rootCommit } from "./git.mjs";
+import { isGitRepo, rootCommit, worktreeTag } from "./git.mjs";
 
 export function toolsDir() {
   if (process.env.MR_TOOLS_DIR) return path.resolve(process.env.MR_TOOLS_DIR);
@@ -30,21 +30,32 @@ export function writeJson(file, obj) { writeAtomic(file, JSON.stringify(obj, nul
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "paper";
 
+/** One canonical folder path, so a symlinked spelling cannot fake another copy. */
+export async function canonicalDir(p) {
+  const abs = path.resolve(p);
+  try { return await fs.realpath(abs); } catch { return abs; }
+}
+
 /**
  * Stable project identity: the paper repository's first commit plus the main
  * file. It survives moving or recloning the collection. Without Git the
  * identity is a random id stored in the registry, bound to the path.
+ *
+ * Linked worktrees share that first commit, so their Git directory name is
+ * part of the hash: every checkout of the paper keeps its own review without a
+ * flag. A symlinked spelling of a folder resolves to the same review.
  */
 export async function resolveProject(projDir, mainRel, { instance = "", rebind = false } = {}) {
-  const dir = path.resolve(projDir);
+  const dir = await canonicalDir(projDir);
   const regFile = path.join(stateRoot(), "projects.json");
   const reg = readJson(regFile, { projects: {} });
   let basis = null;
   if (await isGitRepo(dir)) basis = await rootCommit(dir);
+  const worktree = basis ? await worktreeTag(dir) : null;
   const name = path.basename(dir);
   let id;
   if (basis) {
-    const h = crypto.createHash("sha1").update(basis + ":" + mainRel + ":" + instance).digest("hex").slice(0, 8);
+    const h = crypto.createHash("sha1").update(basis + ":" + mainRel + ":" + instance + (worktree ? ":worktree:" + worktree : "")).digest("hex").slice(0, 8);
     // The folder name is only a label. Identity is the hash, so renaming or moving the folder keeps the review.
     id = Object.keys(reg.projects).find((k) => k.endsWith("-" + h)) || `${slug(name)}-${h}`;
   }
@@ -53,8 +64,9 @@ export async function resolveProject(projDir, mainRel, { instance = "", rebind =
     id = byPath ? byPath.id : `${slug(name)}-${crypto.randomBytes(4).toString("hex")}`;
   }
   const prev = reg.projects[id];
+  const prevDir = prev ? await canonicalDir(prev.path) : null;
   let note = "";
-  if (prev && path.resolve(prev.path) !== dir) {
+  if (prev && prevDir !== dir) {
     if (existsSync(prev.path) && !rebind) {
       throw Object.assign(new Error(`Project ${id} is already bound to ${prev.path}. That folder still exists. Use --rebind to move the review to ${dir}, or --instance <name> to keep a separate review of this copy.`), { code: "IDENTITY_CONFLICT", id });
     }

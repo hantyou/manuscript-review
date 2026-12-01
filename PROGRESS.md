@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-01 — A review per Git worktree
+
+- Reported when opening `Papers/JVer_DOGM-nuscenes-preview` from VS Code: `Project jver-dogm-bd5862f8 is already bound to Papers/JVer_DOGM`, although the two folders are separate checkouts. Identity was `sha1(root commit : main file : instance)`; a linked worktree shares the root commit and both use `root.tex`, so the folders collided by design. The suggested `--rebind` and `--instance` exist only in `app/cli.mjs`, so the panel offered no way out.
+- `resolveProject` now adds the linked worktree's Git directory name (`worktrees/<name>`) to the hash. New `worktreeTag` in `app/core/git.mjs` compares `--absolute-git-dir` with `--git-common-dir`, so a submodule (also a `.git` file) and a plain clone stay untouched. The main folder keeps `jver-dogm-bd5862f8`; the preview worktree gets `jver-dogm-nuscenes-preview-a27ecfd7` and a fresh state directory.
+- Folder paths are canonicalised with `fs.realpath` before the identity, registry and conflict checks, so `/home/pzhai/Documents/docu/...` and `/home/pzhai/docu/...` no longer look like two copies of the paper.
+- New `app/tests/identity.test.mjs`: worktree vs. main folder, symlinked spelling, and a submodule-style separate git dir. 57 tests and `npm run check` pass. Version 0.1.20; packaged and installed locally.
+
+## 2026-11-30 — Manual reload while a card is being edited
+
+- Reported: a pending card was open in edit mode when the file changed outside the tool, including the sentence being edited. The watcher did rescan, but `reloadSources` deliberately deferred the panel re-read while `openEd` was non-empty; the notice had no action, and the top-bar **Update all from source** button only appears after a re-read. The new wording could therefore stay invisible for as long as the editor stayed open.
+- Added a **Reload the latest source files** icon button (refresh) to the top bar. It flushes open textareas (serialised per candidate so a debounced save cannot race a stale base version), calls `POST /api/sync`, and forces the re-read even with an editor open. The editor stays open on the same card and the draft is kept; if the card reports a source change, the toast offers **Use file wording**.
+- The waiting notice and the external-change banner now carry **Reload now**; the old `rescan` action is gone. Re-reads are serialised through a promise chain so a scan arriving mid-reload cannot interleave two `loadProject`/`loadArticle` pairs.
+- New test: an edited draft survives a rescan, `takeSourceAll` replaces it with the file wording, and the draft is still an undo step. 54 tests and `npm run check` pass. Version 0.1.19; packaged and installed locally.
+
 ## 2026-11-27 — Tables after a lead-in sentence
 
 - Reported with `Table I summarizes these combinations. \begin{table}...` (`Papers/JVer_DOGM/root.tex:421`): the table was in the same paragraph as its lead-in sentence, so `buildArticle` saw a prose block and rendered the whole `tabularx` source as body text.
