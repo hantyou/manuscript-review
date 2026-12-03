@@ -119,13 +119,14 @@ function groupNodes(nodes, text) {
 }
 
 /**
- * Scan the project from its main file, following active \input / \include.
+ * Scan the project from its main file, following active \input / \include and
+ * the import package's \includefrom / \import family.
  * Returns files (in document order), headings, markup units and macros.
  */
 export async function scanProject(projDir, mainRel) {
   const files = new Map(); const order = []; const headings = []; const events = [];
   const visited = new Set();
-  async function visit(abs) {
+  async function visit(abs, baseDir = projDir) {
     const rel = path.relative(projDir, abs).split(path.sep).join("/");
     if (visited.has(rel)) return; visited.add(rel);
     const f = await readSource(abs); f.rel = rel; f.abs = abs;
@@ -135,9 +136,13 @@ export async function scanProject(projDir, mainRel) {
     f.includes = [];
     for (const e of evs) {
       if (e.type === "include") {
-        const target = await resolveInclude(projDir, e.name);
+        const from = e.sub ? path.dirname(abs) : baseDir;
+        const target = await resolveInclude(from, (e.prefix || "") + e.name);
         f.includes.push({ start: e.start, end: e.end, target: target ? path.relative(projDir, target).split(path.sep).join("/") : null });
-        if (target) await visit(target);
+        // An import command sets the path for the included file, so its own
+        // relative \input calls resolve against that folder. A plain \input
+        // keeps LaTeX's behaviour and leaves the base directory unchanged.
+        if (target) await visit(target, e.prefix != null ? path.dirname(target) : baseDir);
       } else if (e.type === "document") {
         f.body = f.body || {}; if (e.edge === "begin") f.body.start = e.end; else f.body.end = e.start;
       } else events.push({ ...e, file: rel });

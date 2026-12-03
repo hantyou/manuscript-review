@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.22
+
+- Follow the `import` package's include commands: `\includefrom`, `\subincludefrom`, `\import`, `\subimport`, `\inputfrom` and `\subinputfrom`. A dissertation whose `main.tex` includes every chapter with `\includefrom{chapter/}{file}` used to scan the main file alone, so the article showed no body text at all.
+- Resolve includes inside an imported file against the imported folder, as the `import` package does. In the same dissertation, `\input{includes/figure_x}` inside `chapter_work_2/chapter_work_2.tex` now finds `chapter_work_2/includes/figure_x.tex` instead of failing at the project root.
+- A plain `\input` keeps its existing behaviour and resolves against the project root, so other papers are unchanged.
+
 ## 0.1.21
 
 - Stop the panel from rebuilding the whole article when nothing changed. The 1.5 s hash poll and a LaTeX compile both wake the panel, and a compile rewrites the `.aux` file once per pass: every wake rebuilt all 26k nodes and re-typeset 534 formulas, so clicks and typing stalled while a file was saved or compiling. A re-read now skips the rebuild when the article, macros, labels and citations are unchanged, and a burst of events is folded into one trailing re-read instead of one rebuild per event.

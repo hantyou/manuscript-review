@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-03 — Dissertation opened with no body text
+
+- Reported on `Personal/Peiyuan-PhD-dissertation`: the article showed only four read-only blocks and no prose. Its `main.tex` includes every chapter with `\includefrom{chapter/}{file}` from the `import` package, and `walk` only recognised `\input` and `\include`, so `scanProject` never left `main.tex`: 1 file, 0 headings, 0 equations.
+- `walk` now reports `\includefrom`, `\subincludefrom`, `\import`, `\subimport`, `\inputfrom` and `\subinputfrom` as include events with their path prefix; `sub*` resolves against the including file. `scanProject` resolves an imported file against the current base directory, then makes the imported file's folder the base for its own relative `\input` calls, matching the `import` package. A plain `\input` still resolves against the project root.
+- The dissertation now scans 28 files with 128 headings, 97 equations and 462 KB of article JSON (702 blocks: 458 paragraphs, 128 headings, 116 figure/table disclosures). No `\includefrom` or raw `\input` remains in prose, and the chapter figures under `chapter_work_2/includes/` are found.
+- New regression test in `app/tests/tex.test.mjs` covers `\includefrom` plus a nested `\input` against the imported folder, and the event shape of the import family. 61 tests and `npm run check` pass. Version 0.1.22; packaged and installed locally, so the VS Code window needs **Developer: Reload Window** before reopening the paper.
+
 ## 2026-12-01 — The panel rebuilding the article on every wake-up
 
 - Reported while reviewing `Papers/JVer_DOGM-nuscenes-preview`: every click in the panel paused for a moment, and the panel got worse while `root.tex` was edited or compiled.

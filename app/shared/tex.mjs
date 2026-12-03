@@ -15,6 +15,9 @@ const DEF_COMMANDS = new Set([
 const MARKUP = { added: 1, deleted: 1, replaced: 2 };
 const HEADINGS = { part: 0, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4 };
 const INCLUDES = new Set(["input", "include"]);
+// The import package takes a path and a file: \includefrom{dir/}{file}. The
+// sub* variants resolve the path against the including file's directory.
+const IMPORTS = new Set(["import", "subimport", "includefrom", "subincludefrom", "inputfrom", "subinputfrom"]);
 
 /** Replace comment text by spaces (same length), so offsets stay valid. */
 export function maskComments(src) {
@@ -158,11 +161,28 @@ export function walk(src, on, masked = maskComments(src)) {
         }
       }
     }
-    if (INCLUDES.has(name)) {
-      const j = skipWs(m, end);
+    if (INCLUDES.has(name) || IMPORTS.has(name)) {
+      let j = skipWs(m, end);
+      // \import* and \includefrom* are accepted by the import package.
+      if (IMPORTS.has(name) && m[j] === "*") j = skipWs(m, j + 1);
       if (m[j] === "{") {
         const e = skipGroup(m, j);
-        if (e > 0) { on({ type: "include", name: src.slice(j + 1, e - 1).trim(), start: i, end: e }); i = e; continue; }
+        if (e > 0) {
+          if (INCLUDES.has(name)) {
+            on({ type: "include", name: src.slice(j + 1, e - 1).trim(), start: i, end: e }); i = e; continue;
+          }
+          const k = skipWs(m, e);
+          if (m[k] === "{") {
+            const e2 = skipGroup(m, k);
+            if (e2 > 0) {
+              on({
+                type: "include", prefix: src.slice(j + 1, e - 1).trim(), name: src.slice(k + 1, e2 - 1).trim(),
+                sub: name.startsWith("sub"), start: i, end: e2,
+              });
+              i = e2; continue;
+            }
+          }
+        }
       }
     }
     if (name in HEADINGS) {

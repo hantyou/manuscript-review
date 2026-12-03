@@ -195,6 +195,38 @@ y = Ax + n
   }
 });
 
+test("import-package includes are followed with their path", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mr-import-"));
+  try {
+    await fs.writeFile(path.join(dir, "main.tex"), String.raw`\documentclass{article}
+\begin{document}
+\includefrom{chapters/}{one}
+\end{document}
+`);
+    await fs.mkdir(path.join(dir, "chapters", "includes"), { recursive: true });
+    await fs.writeFile(path.join(dir, "chapters", "one.tex"), String.raw`\chapter{One}
+The first chapter body.
+\input{includes/two}
+`);
+    await fs.writeFile(path.join(dir, "chapters", "includes", "two.tex"), "Text from the nested include.\n");
+    const scan = await scanProject(dir, "main.tex");
+    assert.deepEqual(scan.order, ["main.tex", "chapters/one.tex", "chapters/includes/two.tex"]);
+    assert.equal(scan.headings[0].title, "One");
+    const text = buildArticle(scan).filter((b) => b.t === "para")
+      .flatMap((b) => b.items).filter((i) => i.t === "text")
+      .flatMap((i) => i.pieces).map((p) => p.text).join(" ");
+    assert.match(text, /first chapter body/);
+    assert.match(text, /nested include/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the import family reports its prefix and sub-file flag", () => {
+  const evs = []; walk(String.raw`\includefrom{sections/}{intro}\subimport{figs/}{plot}\import*{x/}{y}`, (e) => evs.push(e));
+  assert.deepEqual(evs.map((e) => [e.prefix, e.name, e.sub]), [["sections/", "intro", false], ["figs/", "plot", true], ["x/", "y", false]]);
+});
+
 test("TikZ blocks keep their picture and local colors", () => {
   const raw = String.raw`\begin{figure}
 \definecolor{pfRule}{HTML}{9AA3AA}
