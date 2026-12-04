@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.23
+
+- Show the document's heading numbers in the outline and above each heading in the article, so a chapter or section can be located the way it is printed. Book-like documents get `1`, `1.1`, `1.1.1`, appendices `A`, `A.1`; IEEEtran documents get `I`, `II-A`, `II-A1` and appendix `A`, `A-A`. A starred heading stays unnumbered.
+- Number headings from the source, not from a compiled `.toc`: counters reset at each level, `\frontmatter` / `\mainmatter` / `\backmatter` suppress chapter numbers where the class does, `\appendix` / `\appendices` switch to letters, and `secnumdepth` hides subsubsections in a book or numbers them in IEEEtran. `\setcounter{secnumdepth}` and direct counter changes are followed.
+- The article heading carries the same number, so the outline, the heading, and the PDF agree even before a compile.
+
 ## 0.1.22
 
 - Follow the `import` package's include commands: `\includefrom`, `\subincludefrom`, `\import`, `\subimport`, `\inputfrom` and `\subinputfrom`. A dissertation whose `main.tex` includes every chapter with `\includefrom{chapter/}{file}` used to scan the main file alone, so the article showed no body text at all.

@@ -170,8 +170,8 @@ export function buildArticle(scan) {
             items.push({ t: "unit", id: unitIdOf(u) }); pos = u.end;
           }
           if (h.titleEnd > pos) items.push({ t: "text", text: text(pos, h.titleEnd) });
-          blocks.push({ t: "heading", idx: h.idx, level: h.level, title: h.title, items, units: inside.map(unitIdOf) });
-        } else blocks.push({ t: "heading", idx: h.idx, level: h.level, title: h.title });
+          blocks.push({ t: "heading", idx: h.idx, level: h.level, cmd: h.cmd, number: h.number || "", title: h.title, items, units: inside.map(unitIdOf) });
+        } else blocks.push({ t: "heading", idx: h.idx, level: h.level, cmd: h.cmd, number: h.number || "", title: h.title });
         continue;
       }
       const inside = us.filter((u) => u.start >= s && u.end <= e);

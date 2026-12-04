@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-03 — Heading numbers in the outline
+
+- Requested on the dissertation and IEEE papers: the outline listed only titles, so chapters and sections could not be located by their printed numbers. Reported with the dissertation outline (`Introduction`, `Motivation`, …).
+- `scanProject` now numbers each heading while it walks the sources: per-level counters and resets, starred headings skipped, `\frontmatter` / `\mainmatter` / `\backmatter` honoured, `\appendix` / `\appendices` switching to letters, and `secnumdepth` applied. Class defaults are read from `\documentclass`: book-like 2, article-like 3, IEEEtran 4 (3 for technote and compsoc conference). `\setcounter{secnumdepth}` and direct counter changes are followed.
+- Formatting follows the class: book `1`, `1.1`, `1.1.1`; IEEEtran `I`, `II-A`, `II-A1`, appendix `A`, `A-A`; compsoc keeps Arabic `1.1`. Numbers come from the source, so they show before a compile; a stale `.toc` is not used.
+- The heading number travels through `buildArticle` and `/api/article` to both surfaces: the outline prefixes it in the primary color, and the article prints it before the heading title. Headings without a number keep their previous layout.
+- Verified against the dissertation (128 headings: chapters 1–6, sections `3.4.4`, unnumbered subsubsections because book `secnumdepth` is 2) and `Papers/JVer_DOGM` (36 headings: `I`–`VI`, `II-A`, `III-C1a`, appendix `A`, `A-A`), matching `main.toc` and `root.aux` respectively. New book and IEEEtran tests; 63 tests and `npm run check` pass. Version 0.1.23; packaged and installed locally.
+
 ## 2026-12-03 — Dissertation opened with no body text
 
 - Reported on `Personal/Peiyuan-PhD-dissertation`: the article showed only four read-only blocks and no prose. Its `main.tex` includes every chapter with `\includefrom{chapter/}{file}` from the `import` package, and `walk` only recognised `\input` and `\include`, so `scanProject` never left `main.tex`: 1 file, 0 headings, 0 equations.

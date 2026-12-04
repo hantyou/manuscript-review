@@ -93,6 +93,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .o-item:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
 .o-item.cur { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 500; }
 .o-item .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .o-item.l2 { padding-left: 28px; } .o-item.l3 { padding-left: 40px; }
+.o-num { color: var(--primary); font-variant-numeric: tabular-nums; font-weight: 500; }
+.o-item.cur .o-num { color: inherit; }
 .badge-n { font-size: 11px; min-width: 22px; text-align: center; padding: 0 6px; border-radius: 10px; background: var(--warn-container); color: var(--on-warn); }
 .badge-n.done { background: var(--ok-container); color: var(--on-ok); }
 #article { flex: 1; overflow-y: auto; scroll-behavior: smooth; outline: none; background: var(--surface); }
@@ -106,6 +108,7 @@ html.resizing #doc > .para, html.resizing #doc > .h-wrap, html.resizing #doc > .
 /* Article */
 .h { font-family: var(--serif); font-weight: 600; margin: 36px 0 10px; scroll-margin-top: 16px; display: flex; align-items: baseline; gap: 10px; }
 .h.l1 { font-size: 26px; border-bottom: 1px solid var(--outline-soft); padding-bottom: 6px; } .h.l2 { font-size: 21px; } .h.l3, .h.l4 { font-size: 17px; }
+.h-num { color: var(--primary); font-variant-numeric: tabular-nums; margin-right: .35em; }
 .para { margin: 0 0 14px; } .run { font-family: var(--serif); font-size: 17px; line-height: 1.65; margin: 0 0 8px; overflow-wrap: anywhere; hyphens: auto; }
 .run .sent { border-radius: 3px; cursor: pointer; } .run .sent:hover { background: var(--surface-3); }
 .gap { margin: 8px 0 18px; padding: 6px 14px; border: 1px dashed var(--outline); border-radius: var(--r-full); color: var(--on-surface-var); font-size: 12px; text-align: center; cursor: pointer; }

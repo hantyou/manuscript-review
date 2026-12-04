@@ -405,9 +405,10 @@ function blockEl(i) {
   const b = A.blocks[i]; let el;
   if (b.t === "heading") {
     const h = document.createElement("h2"); h.className = `h l${Math.min(b.level || 1, 4)}`; h.id = "h-" + b.idx; h.dataset.h = b.idx;
-    h.innerHTML = b.items && view.mode !== "compare"
+    const num = b.number ? `<span class="h-num">${esc(b.number)}</span>` : "";
+    h.innerHTML = num + (b.items && view.mode !== "compare"
       ? `<span>${b.items.map((it) => (it.t === "text" ? R(it.text) : inlineUnit(it.id))).join("")}</span>`
-      : R(b.title);
+      : R(b.title));
     if (b.units?.length && view.mode === "compare") {
       const wrap = document.createElement("section"); wrap.className = "h-wrap"; wrap.appendChild(h);
       const host = document.createElement("div"); host.className = "cards";
@@ -567,7 +568,7 @@ function renderOutline() {
     if (b.t === "heading") { h = b.idx; per[h] ||= { p: 0, n: 0 }; }
     for (const id of unitsOf(b)) { const k = (per[h] ||= { p: 0, n: 0 }); k.n++; if (["pending", "stale"].includes(C[id]?.status)) k.p++; }
   });
-  $("#outline").innerHTML = A.headings.map((x) => { const k = per[x.idx] || { p: 0, n: 0 }; return `<div class="o-item l${Math.min(x.level || 1, 3)}" data-h="${x.idx}"><span class="t">${esc(x.title)}</span>${k.n ? `<span class="badge-n ${k.p ? "" : "done"}">${k.p ? k.p : "✓"}</span>` : ""}</div>`; }).join("");
+  $("#outline").innerHTML = A.headings.map((x) => { const k = per[x.idx] || { p: 0, n: 0 }; return `<div class="o-item l${Math.min(x.level || 1, 3)}" data-h="${x.idx}"><span class="t">${x.number ? `<span class="o-num">${esc(x.number)}</span> ` : ""}${esc(x.title)}</span>${k.n ? `<span class="badge-n ${k.p ? "" : "done"}">${k.p ? k.p : "✓"}</span>` : ""}</div>`; }).join("");
   scheduleSpy();
 }
 function updateSpy() {

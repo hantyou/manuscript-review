@@ -135,7 +135,7 @@ export function walk(src, on, masked = maskComments(src)) {
         const e = skipGroup(m, j);
         const env = e > 0 ? m.slice(j + 1, e - 1) : "";
         if (env === "document") on({ type: "document", edge: name, start: i, end: e });
-        if (name === "begin" && env === "abstract") on({ type: "heading", level: 1, title: "Abstract", start: i, end: e });
+        if (name === "begin" && env === "abstract") on({ type: "heading", cmd: "abstract", level: 1, title: "Abstract", start: i, end: e, unnumbered: true });
         if (name === "begin" && (env === "verbatim" || env === "lstlisting")) {
           const close = m.indexOf("\\end{" + env + "}", e);
           i = close < 0 ? m.length : close; continue;
@@ -143,7 +143,27 @@ export function walk(src, on, masked = maskComments(src)) {
         i = e > 0 ? e : end; continue;
       }
     }
-    if (name === "appendix") { on({ type: "heading", level: 1, title: "Appendix", start: i, end }); i = end; continue; }
+    if (name === "frontmatter" || name === "mainmatter" || name === "backmatter") {
+      on({ type: "structure", cmd: name, start: i, end }); i = end; continue;
+    }
+    if (name === "appendix" || name === "appendices") {
+      on({ type: "structure", cmd: name, start: i, end });
+      on({ type: "heading", cmd: name, level: 1, title: name === "appendix" ? "Appendix" : "Appendices", start: i, end, unnumbered: true });
+      i = end; continue;
+    }
+    if (name === "setcounter") {
+      const j = skipWs(m, end);
+      if (m[j] === "{") {
+        const e1 = skipGroup(m, j); const k = e1 > 0 ? skipWs(m, e1) : -1;
+        if (k >= 0 && m[k] === "{") {
+          const e2 = skipGroup(m, k);
+          if (e2 > 0) {
+            on({ type: "structure", cmd: "setcounter", name: src.slice(j + 1, e1 - 1).trim(), value: src.slice(k + 1, e2 - 1).trim(), start: i, end: e2 });
+            i = e2; continue;
+          }
+        }
+      }
+    }
     if (name in MARKUP) {
       const j = skipWs(m, skipOptional(m, end));
       if (m[j] === "{") {
@@ -187,13 +207,14 @@ export function walk(src, on, masked = maskComments(src)) {
     }
     if (name in HEADINGS) {
       let j = skipWs(m, end);
-      if (m[j] === "*") j++;
+      const starred = m[j] === "*";
+      if (starred) j = skipWs(m, j + 1);
       if (m[j] === "[") { const e = m.indexOf("]", j); if (e > 0) j = skipWs(m, e + 1); }
       if (m[j] === "{") {
         const e = skipGroup(m, j);
         if (e > 0) {
           const from = j + 1, to = e - 1;
-          on({ type: "heading", level: HEADINGS[name], title: flatten(src.slice(from, to), "new").replace(/\s+/g, " ").trim(), start: i, end: e, titleRange: [from, to] });
+          on({ type: "heading", cmd: name, level: HEADINGS[name], starred, title: flatten(src.slice(from, to), "new").replace(/\s+/g, " ").trim(), start: i, end: e, titleRange: [from, to] });
           // Markup inside the title is a review unit too, as in
           // \subsection{\replaced{New title}{Old title}}.
           walk(src.slice(from, to), (ev) => {

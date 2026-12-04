@@ -243,7 +243,7 @@ export class Session extends EventEmitter {
     }
     const placed = new Set(blocks.flatMap((b) => (b.items || []).filter((i) => i.t === "unit").map((i) => i.id).concat(b.units || [])));
     const orphans = Object.keys(cards).filter((id) => !placed.has(id));
-    return { blocks, cards, orphans, headings: this.scan.headings.map((h) => ({ idx: h.idx, level: h.level, title: h.title })) };
+    return { blocks, cards, orphans, headings: this.scan.headings.map((h) => ({ idx: h.idx, level: h.level, cmd: h.cmd, number: h.number || "", title: h.title })) };
   }
 
   project() {
@@ -255,7 +255,7 @@ export class Session extends EventEmitter {
       id: this.proj.id, name: this.proj.name, dir: this.proj.dir, main: this.proj.mainRel, note: this.proj.note,
       baseline: { ...this.baselineInfo, headNow: this.headNow, moved: !!this.headNow && this.headNow !== this.baselineInfo.hash },
       snapshot: this.R.snapshot ? { id: this.R.snapshot.id, ts: this.R.snapshot.ts, files: Object.keys(this.R.snapshot.files).length } : null,
-      files: [...this.scan.files.keys()], headings: this.scan.headings.map((h) => ({ idx: h.idx, level: h.level, title: h.title })),
+      files: [...this.scan.files.keys()], headings: this.scan.headings.map((h) => ({ idx: h.idx, level: h.level, cmd: h.cmd, number: h.number || "", title: h.title })),
       counts, settings: this.R.settings, macros: this.scan.macros, saved: { at: this.review.savedAt, error: this.review.error },
       changesPackage: B.detectChangesPackage(this.scan), changesAuthor: this.changesAuthor, changesAuthors: authors,
       cleanSwitch: !!(B.detectCleanSwitch(this.scan) || B.detectChangesPackage(this.scan)), instructions: this.instructions,

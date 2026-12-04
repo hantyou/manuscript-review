@@ -227,6 +227,68 @@ test("the import family reports its prefix and sub-file flag", () => {
   assert.deepEqual(evs.map((e) => [e.prefix, e.name, e.sub]), [["sections/", "intro", false], ["figs/", "plot", true], ["x/", "y", false]]);
 });
 
+test("headings carry book chapter and section numbers", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mr-numbers-"));
+  try {
+    await fs.writeFile(path.join(dir, "main.tex"), String.raw`\documentclass{book}
+\begin{document}
+\frontmatter
+\chapter*{Preface}
+\mainmatter
+\chapter{One}
+\section{First}
+\subsection{Detail}
+\subsubsection{Too deep}
+\section*{Unnumbered}
+\appendix
+\chapter{Extra}
+\section{Proof}
+\end{document}
+`);
+    const scan = await scanProject(dir, "main.tex");
+    const num = Object.fromEntries(scan.headings.map((h) => [h.title, h.number]));
+    assert.equal(num.Preface, "");
+    assert.equal(num.One, "1");
+    assert.equal(num.First, "1.1");
+    assert.equal(num.Detail, "1.1.1");
+    assert.equal(num["Too deep"], "", "book secnumdepth 2 leaves subsubsections unnumbered");
+    assert.equal(num.Unnumbered, "");
+    assert.equal(num.Extra, "A");
+    assert.equal(num.Proof, "A.1");
+    const block = buildArticle(scan).find((b) => b.t === "heading" && b.title === "One");
+    assert.equal(block.number, "1");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("headings carry IEEEtran section numbers and appendix letters", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mr-ieee-numbers-"));
+  try {
+    await fs.writeFile(path.join(dir, "main.tex"), String.raw`\documentclass[journal]{IEEEtran}
+\begin{document}
+\section{Introduction}
+\subsection{Setup}
+\subsubsection{Detail}
+\section{Model}
+\appendices
+\section{Proofs}
+\subsection{Lemma}
+\end{document}
+`);
+    const scan = await scanProject(dir, "main.tex");
+    const num = Object.fromEntries(scan.headings.map((h) => [h.title, h.number]));
+    assert.equal(num.Introduction, "I");
+    assert.equal(num.Setup, "I-A");
+    assert.equal(num.Detail, "I-A1");
+    assert.equal(num.Model, "II");
+    assert.equal(num.Proofs, "A");
+    assert.equal(num.Lemma, "A-A");
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("TikZ blocks keep their picture and local colors", () => {
   const raw = String.raw`\begin{figure}
 \definecolor{pfRule}{HTML}{9AA3AA}

@@ -51,6 +51,92 @@ export function paragraphBounds(text, start, end) {
 
 const tidy = (s) => lf(s).replace(/^[ \t]+|[ \t]+$/g, "").replace(/^\n+|\n+$/g, "");
 
+/** Document classes whose \chapter is a real, numbered heading. */
+const CHAPTER_CLASSES = new Set(["book", "report", "scrbook", "scrreprt", "memoir", "tudelft-dissertation"]);
+const DEPTH = { part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4 };
+
+function roman(n) {
+  const map = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+  let out = ""; for (const [v, s] of map) while (n >= v) { out += s; n -= v; } return out;
+}
+function alph(n) {
+  let out = ""; while (n > 0) { const r = (n - 1) % 26; out = String.fromCharCode(65 + r) + out; n = Math.floor((n - 1) / 26); } return out;
+}
+
+/** How this document class numbers headings, and how deep it numbers them. */
+function documentNumbering(mainText) {
+  const m = maskComments(mainText);
+  const dm = m.match(/\\documentclass\s*(?:\[([^\]]*)\])?\s*\{([^}]+)\}/);
+  const cls = (dm?.[2] || "").trim().toLowerCase();
+  const opts = new Set((dm?.[1] || "").split(",").map((s) => s.trim()).filter(Boolean));
+  const ieee = cls === "ieeetran";
+  const compsoc = opts.has("compsoc");
+  const chapters = CHAPTER_CLASSES.has(cls);
+  let secnumdepth = chapters ? 2 : 3;
+  if (ieee) secnumdepth = opts.has("technote") || (compsoc && opts.has("conference")) ? 3 : 4;
+  return { ieee, compsoc, chapters, secnumdepth };
+}
+
+/**
+ * Number headings the way the class would print them. The outline is not a
+ * compiled table of contents, so this tracks counters, starred forms,
+ * \frontmatter / \mainmatter / \backmatter, \appendix and secnumdepth.
+ */
+function headingNumberer(style) {
+  const c = { part: 0, chapter: 0, section: 0, subsection: 0, subsubsection: 0, paragraph: 0 };
+  let secnumdepth = style.secnumdepth, mode = "main", appendix = false;
+
+  const step = (cmd) => {
+    if (cmd === "part") c.part++;
+    else if (cmd === "chapter") { c.chapter++; c.section = 0; c.subsection = 0; c.subsubsection = 0; c.paragraph = 0; }
+    else if (cmd === "section") { c.section++; c.subsection = 0; c.subsubsection = 0; c.paragraph = 0; }
+    else if (cmd === "subsection") { c.subsection++; c.subsubsection = 0; c.paragraph = 0; }
+    else if (cmd === "subsubsection") { c.subsubsection++; c.paragraph = 0; }
+    else if (cmd === "paragraph") c.paragraph++;
+  };
+
+  const label = (cmd) => {
+    const chapter = appendix ? alph(c.chapter) : String(c.chapter);
+    const section = style.ieee
+      ? (appendix ? alph(c.section) : roman(c.section))
+      : style.chapters ? `${chapter}.${c.section}` : (appendix ? alph(c.section) : String(c.section));
+    const subsection = style.ieee && !style.compsoc
+      ? `${section}-${alph(c.subsection)}`
+      : `${section}.${c.subsection}`;
+    const subsubsection = style.ieee && !style.compsoc
+      ? `${subsection}${c.subsubsection}`
+      : `${subsection}.${c.subsubsection}`;
+    if (cmd === "part") return roman(c.part);
+    if (cmd === "chapter") return chapter;
+    if (cmd === "section") return section;
+    if (cmd === "subsection") return subsection;
+    if (cmd === "subsubsection") return subsubsection;
+    if (cmd === "paragraph") return style.ieee ? `${subsubsection}${alph(c.paragraph).toLowerCase()}` : `${subsubsection}.${c.paragraph}`;
+    return "";
+  };
+
+  return {
+    structure(e) {
+      if (e.cmd === "frontmatter") mode = "front";
+      else if (e.cmd === "mainmatter") mode = "main";
+      else if (e.cmd === "backmatter") mode = "back";
+      else if (e.cmd === "appendix" || e.cmd === "appendices") {
+        appendix = true; c.chapter = 0; c.section = 0; c.subsection = 0; c.subsubsection = 0; c.paragraph = 0;
+      } else if (e.cmd === "setcounter") {
+        if (e.name === "secnumdepth") { const n = parseInt(e.value, 10); if (Number.isFinite(n)) secnumdepth = n; }
+        else if (e.name in c) { const n = parseInt(e.value, 10); if (Number.isFinite(n)) c[e.name] = n; }
+      }
+    },
+    heading(e) {
+      const depth = DEPTH[e.cmd];
+      if (depth == null || e.starred || e.unnumbered) return "";
+      if (e.cmd === "chapter" && mode !== "main") return "";
+      step(e.cmd);
+      return depth <= secnumdepth ? label(e.cmd) : "";
+    },
+  };
+}
+
 /** Environments that hold one display equation and can be reviewed as a unit. */
 const EQ_ENVS = "equation\\*?|align\\*?|gather\\*?|multline\\*?|eqnarray\\*?|displaymath";
 const EQ_OPEN = new RegExp(`\\\\begin\\s*\\{(${EQ_ENVS})\\}|\\\\\\[|\\$\\$`, "g");
@@ -153,9 +239,12 @@ export async function scanProject(projDir, mainRel) {
 
   let curHeading = -1;
   const perFile = new Map(); let seqNo = 0;
+  const numbering = headingNumberer(documentNumbering(files.get(order[0])?.text || ""));
   for (const e of events) {
-    if (e.type === "heading") {
-      headings.push({ idx: headings.length, level: e.level, title: e.title, file: e.file, start: e.start, end: e.end,
+    if (e.type === "structure") {
+      numbering.structure(e);
+    } else if (e.type === "heading") {
+      headings.push({ idx: headings.length, level: e.level, cmd: e.cmd || "", number: numbering.heading(e), title: e.title, file: e.file, start: e.start, end: e.end,
         titleStart: e.titleRange?.[0] ?? e.start, titleEnd: e.titleRange?.[1] ?? e.end });
       curHeading = headings.length - 1;
     } else if (e.type === "node") {
